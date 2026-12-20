@@ -4,8 +4,10 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   android:
     runs-on: ubuntu-latest
@@ -23,13 +25,14 @@ jobs:
       - run: npx cap add android
       - run: npx cap sync android
       - name: Include 32-bit and 64-bit ARM ABIs
-        run: sed -i '/defaultConfig {/a\        ndk { abiFilters "armeabi-v7a", "arm64-v8a" }' android/app/build.gradle
+        run: sed -i '/defaultConfig {/a\\        ndk { abiFilters "armeabi-v7a", "arm64-v8a" }' android/app/build.gradle
       - run: cd android && ./gradlew assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: meytreex-android-arm32-arm64-debug
           path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
   ios:
     runs-on: macos-latest
     steps:
@@ -41,13 +44,32 @@ jobs:
       - run: npm run build
       - run: npx cap add ios
       - run: npx cap sync ios
-      - run: xcodebuild -project ios/App/App.xcodeproj -scheme App -sdk iphonesimulator -configuration Debug -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
-      - run: cd build/Build/Products/Debug-iphonesimulator && zip -r "$GITHUB_WORKSPACE/Meytreex-iOS-Simulator.zip" App.app
+      - name: Install iOS native dependencies
+        run: |
+          cd ios/App
+          pod install
+      - name: Build unsigned iOS device app
+        run: |
+          xcodebuild \
+            -workspace ios/App/App.xcworkspace \
+            -scheme App \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath build/ios-device \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p ipa/Payload
+          cp -R build/ios-device/Build/Products/Release-iphoneos/App.app ipa/Payload/
+          cd ipa
+          zip -qr "$GITHUB_WORKSPACE/Meytreex-Klient-unsigned.ipa" Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: meytreex-ios-simulator
-          path: Meytreex-iOS-Simulator.zip
+          name: meytreex-ios-unsigned-ipa
+          path: Meytreex-Klient-unsigned.ipa
           if-no-files-found: error
+
   desktop:
     strategy:
       fail-fast: false
@@ -69,6 +91,8 @@ jobs:
       - if: matrix.name == 'linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
       - run: npm install
+      - name: Generate native application icons
+        run: npx tauri icon public/icon.svg
       - run: npm run tauri:build
       - uses: actions/upload-artifact@v4
         with:
